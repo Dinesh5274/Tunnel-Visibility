@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G0564: Tunnel Visibility</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+<header>
+ <div class="brand"><div class="brand-mark"><span>◈</span></div><div><div class="tag">NIGHT DRIVE / SIMULATION SERIES 0564</div><h1>TUNNEL <span>VISIBILITY</span></h1></div></div>
+ <div class="header-right"><span><i class="live-dot"></i>LIVE SESSION</span><button id="restart">RESTART RUN ↻</button></div>
+</header>
+<section class="hud">
+ <div class="stat"><small>STAGE</small><b id="level">01 <em>/ 02</em></b></div>
+ <div class="stat"><small>DISTANCE SCORE</small><b id="score">0000</b></div>
+ <div class="stat"><small>VELOCITY</small><b id="speed">0 <em>KM/H</em></b></div>
+ <div class="stat"><small>TIME REMAINING</small><b id="time">∞</b></div>
+</section>
+<div class="gamebox">
+ <canvas id="game" width="800" height="500"></canvas>
+ <div class="below"><div class="status" id="status">LOW VISIBILITY CONDITIONS — USE THE BEAM TO IDENTIFY ROAD HAZARDS.</div><div class="action-row"><button id="cameraToggle">VIEW: COCKPIT</button><button id="headlightToggle" class="active">◉ HEADLIGHTS ON</button><button id="restartBottom">RESET</button></div><div class="controls">STEER: A / D OR ← / → &nbsp; · &nbsp; VIEW: V &nbsp; · &nbsp; LIGHTS: SPACE &nbsp; · &nbsp; RESET: R</div></div>
+ <div class="mobile-controls"><div class="hint">TOUCH STEERING<br>HOLD TO TURN</div><div class="steer-group"><button class="steer" id="steerLeft" aria-label="Steer left">◀</button><button class="steer" id="steerRight" aria-label="Steer right">▶</button></div><div class="hint">HEADLIGHT RANGE<br>LIMITED VISIBILITY</div></div>
+</div>
+</div>
+<div class="overlay" id="overlay"><div class="modal"><div class="modal-kicker">NIGHT DRIVE / SIMULATION SERIES 0564</div><h2 id="modalTitle">TUNNEL VISIBILITY</h2><p id="modalText">The tunnel is almost completely dark. Drive from the cockpit, use your limited-range headlights to identify hazards, steer around obstacles, collect signal markers, and reach the exit. Press V to switch to chase view.</p><button class="primary" id="modalButton">START ENGINE</button></div></div>
+<script src="script.js" defer></script>
+</body></html>
