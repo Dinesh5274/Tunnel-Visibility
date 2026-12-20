@@ -4,9 +4,16 @@
 
   const HORIZON_Y = 136;
   const BOTTOM_Y = 486;
+  const PLAYER_Z = 0.06;
   const Z_FAR = 1.0;
   const CAM_K = 5.2;
   const P_FAR = 1 / (1 + Z_FAR * CAM_K);
+
+  // Offscreen lightmap creates authentic close-range visibility cutoff.
+  const lightCanvas = document.createElement('canvas');
+  lightCanvas.width = 800;
+  lightCanvas.height = 500;
+  const lctx = lightCanvas.getContext('2d');
 
   function depthFactor(z) {
     const cz = Math.max(0, Math.min(1.15, z));
@@ -198,18 +205,159 @@
     ctx.fillRect(vp.cx - 140, vp.y - 120, 280, 240);
   }
 
+  function getBeamRange(state) {
+    if (!state.headlightsOn && !state.highBeam) return 0;
+    if (state.highBeam && state.beamCharge > 0) return state.level === 2 ? 0.54 : 0.62;
+    return state.level === 2 ? 0.28 : 0.34;
+  }
+
+  function drawDarknessMask(ctx, state, W, H) {
+    const baseDark = state.level === 2 ? 0.965 : 0.915;
+    lctx.save();
+    lctx.globalCompositeOperation = 'source-over';
+    lctx.clearRect(0, 0, W, H);
+    lctx.fillStyle = `rgba(2, 5, 10, ${baseDark})`;
+    lctx.fillRect(0, 0, W, H);
+
+    lctx.globalCompositeOperation = 'destination-out';
+
+    const carP = project(state.car.x, PLAYER_Z, state, W);
+    const originY = carP.y - 4;
+
+    // Immediate ambient halo around the vehicle so the player always reads their lane edge.
+    const haloR = state.headlightsOn ? 88 : 54;
+    const halo = lctx.createRadialGradient(carP.x, carP.y - 12, 10, carP.x, carP.y - 12, haloR);
+    halo.addColorStop(0, 'rgba(0,0,0,0.92)');
+    halo.addColorStop(0.55, 'rgba(0,0,0,0.45)');
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    lctx.fillStyle = halo;
+    lctx.beginPath();
+    lctx.arc(carP.x, carP.y - 12, haloR, 0, Math.PI * 2);
+    lctx.fill();
+
+    // Dual close-range headlight cones.
+    const beamZ = getBeamRange(state);
+    if (beamZ > 0) {
+      const tipXWorld = Math.max(-1.05, Math.min(1.05, state.car.x + (state.car.aim || 0) * 0.42));
+      const tipP = project(tipXWorld, PLAYER_Z + beamZ, state, W);
+      const isHigh = state.highBeam && state.beamCharge > 0;
+      const spreadTip = tipP.halfW * (isHigh ? 0.88 : 0.72);
+      const lampOffsets = [-18, 18];
+
+      for (const ox of lampOffsets) {
+        const lx = carP.x + ox;
+        const grad = lctx.createLinearGradient(lx, originY, tipP.x + ox * 1.1, tipP.y);
+        grad.addColorStop(0, 'rgba(0,0,0,1)');
+        grad.addColorStop(0.58, isHigh ? 'rgba(0,0,0,0.96)' : 'rgba(0,0,0,0.88)');
+        grad.addColorStop(0.86, isHigh ? 'rgba(0,0,0,0.48)' : 'rgba(0,0,0,0.34)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+        lctx.fillStyle = grad;
+        lctx.beginPath();
+        lctx.moveTo(lx - 8, originY);
+        lctx.lineTo(tipP.x - spreadTip * 0.72 + ox * 1.1, tipP.y);
+        lctx.lineTo(tipP.x + spreadTip * 0.72 + ox * 1.1, tipP.y);
+        lctx.lineTo(lx + 8, originY);
+        lctx.closePath();
+        lctx.fill();
+      }
+
+      // Feathered elliptical road pool right inside the cutoff distance.
+      const poolY = (originY + tipP.y) * 0.56;
+      const poolRx = Math.max(90, spreadTip * 0.92);
+      const poolRy = Math.max(58, (originY - tipP.y) * 0.62);
+      lctx.save();
+      lctx.translate(tipP.x * 0.65 + carP.x * 0.35, poolY);
+      lctx.scale(1, poolRy / poolRx);
+      const pool = lctx.createRadialGradient(0, 0, 8, 0, 0, poolRx);
+      pool.addColorStop(0, isHigh ? 'rgba(0,0,0,0.98)' : 'rgba(0,0,0,0.90)');
+      pool.addColorStop(0.65, 'rgba(0,0,0,0.52)');
+      pool.addColorStop(1, 'rgba(0,0,0,0)');
+      lctx.fillStyle = pool;
+      lctx.beginPath();
+      lctx.arc(0, 0, poolRx, 0, Math.PI * 2);
+      lctx.fill();
+      lctx.restore();
+    }
+
+    // Subtle overhead sodium fixture leaks so the tunnel path stays faintly legible.
+    const ribCount = 8;
+    const spacing = 1 / ribCount;
+    const phase = ((state.distance * 0.0115) % spacing);
+    for (let i = 0; i < ribCount; i++) {
+      const z = i * spacing + (spacing - phase);
+      if (z <= 0.1 || z > 0.95) continue;
+      const p = project(0, z, state, W);
+      const n = p.scale;
+      const lampY = Math.max(8, p.y - (40 + n * 335));
+      const r = 14 + n * 42;
+      const lg = lctx.createRadialGradient(p.cx, lampY, 1, p.cx, lampY, r);
+      lg.addColorStop(0, 'rgba(0,0,0,0.58)');
+      lg.addColorStop(1, 'rgba(0,0,0,0)');
+      lctx.fillStyle = lg;
+      lctx.beginPath();
+      lctx.arc(p.cx, lampY, r, 0, Math.PI * 2);
+      lctx.fill();
+    }
+
+    lctx.restore();
+    ctx.drawImage(lightCanvas, 0, 0, W, H);
+  }
+
+  function drawBeamGlow(ctx, state, W) {
+    const beamZ = getBeamRange(state);
+    if (beamZ <= 0) return;
+    const isHigh = state.highBeam && state.beamCharge > 0;
+    const carP = project(state.car.x, PLAYER_Z, state, W);
+    const tipXWorld = Math.max(-1.05, Math.min(1.05, state.car.x + (state.car.aim || 0) * 0.42));
+    const tipP = project(tipXWorld, PLAYER_Z + beamZ, state, W);
+    const spreadTip = tipP.halfW * (isHigh ? 0.86 : 0.68);
+    const originY = carP.y - 4;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    for (const ox of [-18, 18]) {
+      const lx = carP.x + ox;
+      const g = ctx.createLinearGradient(lx, originY, tipP.x + ox, tipP.y);
+      if (isHigh) {
+        g.addColorStop(0, 'rgba(215, 246, 255, 0.34)');
+        g.addColorStop(0.5, 'rgba(155, 224, 245, 0.14)');
+        g.addColorStop(1, 'rgba(140, 210, 240, 0)');
+      } else {
+        g.addColorStop(0, 'rgba(255, 226, 172, 0.28)');
+        g.addColorStop(0.55, 'rgba(255, 210, 140, 0.11)');
+        g.addColorStop(1, 'rgba(255, 200, 120, 0)');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(lx - 5, originY);
+      ctx.lineTo(tipP.x - spreadTip * 0.66 + ox, tipP.y);
+      ctx.lineTo(tipP.x + spreadTip * 0.66 + ox, tipP.y);
+      ctx.lineTo(lx + 5, originY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   function draw(ctx, state, W, H) {
     drawBaseGeometry(ctx, state, W, H);
+    drawDarknessMask(ctx, state, W, H);
+    drawBeamGlow(ctx, state, W);
   }
 
   window.TVRenderer = {
     HORIZON_Y,
     BOTTOM_Y,
+    PLAYER_Z,
     depthFactor,
     roadHalfWidth,
     curveShiftAt,
     wallBoundsAt,
     project,
+    getBeamRange,
     draw
   };
 })();
