@@ -442,25 +442,444 @@
     rafId = requestAnimationFrame(frame);
   }
 
-  function startLoop() {
-    if (rafId) cancelAnimationFrame(rafId);
-    lastTime = performance.now();
-    rafId = requestAnimationFrame(frame);
+  function syncButtons() {
+    const camBtn = $('cameraToggle');
+    if (camBtn) camBtn.textContent = 'VIEW: ' + (state.cameraMode === 'cockpit' ? 'COCKPIT' : 'CHASE');
+
+    const lowBtn = $('headlightToggle');
+    if (lowBtn) {
+      lowBtn.classList.toggle('active', state.headlightsOn);
+      lowBtn.textContent = state.headlightsOn ? '◉ BEAM ON' : '○ BEAM OFF';
+    }
+
+    const highBtn = $('highBeamBtn');
+    if (highBtn) {
+      highBtn.classList.toggle('active', state.highBeam);
+    }
+
+    const audioBtn = $('audioToggle');
+    if (audioBtn && window.TVAudio) {
+      const m = window.TVAudio.isMuted();
+      audioBtn.classList.toggle('muted', m);
+      audioBtn.textContent = m ? 'SND: OFF' : 'SND: ON';
+    }
+
+    const pBtn = $('pauseBtn');
+    if (pBtn) pBtn.textContent = state.mode === 'paused' ? 'RESUME' : 'PAUSE';
+
+    [1, 2].forEach((n) => {
+      const pill = $('stageBtn' + n);
+      if (pill) pill.classList.toggle('active', state.level === n);
+      const card = $('modalStage' + n);
+      if (card) card.classList.toggle('active', selectedStage === n);
+    });
   }
 
-  function togglePause() {
+  let selectedStage = 1;
+
+  function updateHud() {
+    const cfg = window.TVLevels ? window.TVLevels.getConfig(state.level) : { name: 'CALIBRATION', exitDist: 1000, timeLimit: 0 };
+    const lvEl = $('level');
+    if (lvEl) lvEl.innerHTML = String(state.level).padStart(2, '0') + ' <em>/ 02</em>';
+    const lnEl = $('levelName');
+    if (lnEl) lnEl.textContent = cfg.name;
+
+    const scEl = $('score');
+    if (scEl) scEl.textContent = String(Math.round(state.score)).padStart(4, '0');
+    const bsEl = $('bestScore');
+    if (bsEl) bsEl.textContent = String(Math.round(state.bestScore)).padStart(4, '0');
+
+    const cb = $('comboBadge');
+    if (cb) {
+      cb.classList.toggle('hidden', state.combo <= 1);
+      cb.textContent = `×${state.combo}`;
+    }
+
+    const spEl = $('speed');
+    if (spEl) spEl.innerHTML = Math.round(state.speed * 2.55) + ' <em>KM/H</em>';
+
+    const distClamped = Math.min(cfg.exitDist, Math.round(state.distance));
+    const dtEl = $('distText');
+    if (dtEl) dtEl.textContent = `${distClamped} / ${cfg.exitDist} M`;
+    const pb = $('progressBar');
+    if (pb) pb.style.width = Math.min(100, (state.distance / cfg.exitDist) * 100) + '%';
+
+    const tEl = $('time');
+    const tSub = $('timeSub');
+    if (tEl) {
+      if (cfg.timeLimit === 0) {
+        tEl.textContent = '∞';
+        tEl.classList.remove('urgent');
+        if (tSub) tSub.textContent = 'OPEN RUN';
+      } else {
+        const secs = Math.ceil(state.timer);
+        tEl.textContent = secs + 's';
+        tEl.classList.toggle('urgent', state.mode === 'playing' && secs <= 10);
+        if (tSub) tSub.textContent = secs <= 10 ? 'HURRY!' : 'COUNTDOWN';
+      }
+    }
+
+    const pipsEl = $('integrityPips');
+    const iSub = $('integritySub');
+    if (pipsEl) {
+      let html = '';
+      for (let i = 0; i < state.maxIntegrity; i++) {
+        let cls = 'pip';
+        if (i < state.integrity) {
+          cls += state.integrity === 1 ? ' crit' : (state.integrity === 2 && state.maxIntegrity === 3 ? ' warn' : ' full');
+        }
+        html += `<span class="${cls}"></span>`;
+      }
+      pipsEl.innerHTML = html;
+    }
+    if (iSub) {
+      iSub.textContent = state.integrity <= 0 ? 'BREACHED' : (state.integrity === 1 ? 'CRITICAL' : 'NOMINAL');
+    }
+
+    const bp = $('beamPct');
+    if (bp) bp.innerHTML = Math.round(state.beamCharge) + '<em>%</em>';
+    const bb = $('beamBar');
+    if (bb) {
+      bb.style.width = state.beamCharge + '%';
+      bb.classList.toggle('low', state.beamCharge < 22 || state.beamLock);
+    }
+    const bm = $('beamModeTag');
+    if (bm) {
+      bm.classList.remove('high', 'off');
+      if (state.highBeam) {
+        bm.textContent = 'HIGH';
+        bm.classList.add('high');
+      } else if (!state.headlightsOn) {
+        bm.textContent = 'OFF';
+        bm.classList.add('off');
+      } else if (state.beamLock) {
+        bm.textContent = 'COOL';
+        bm.classList.add('off');
+      } else {
+        bm.textContent = 'LOW';
+      }
+    }
+
+    syncButtons();
+    setLiveIndicator();
+  }
+
+  function showModal(opts) {
+    $('modalKicker').textContent = opts.kicker;
+    $('modalTitle').textContent = opts.title;
+    $('modalText').textContent = opts.text;
+    $('modalButton').textContent = opts.primaryLabel;
+    $('modalButton').onclick = opts.onPrimary;
+
+    const sec = $('modalSecondary');
+    if (opts.secondaryLabel) {
+      sec.textContent = opts.secondaryLabel;
+      sec.onclick = opts.onSecondary;
+      sec.classList.remove('hidden');
+    } else {
+      sec.classList.add('hidden');
+    }
+
+    $('modalLevels').classList.toggle('hidden', !opts.showLevels);
+    $('modalStats').classList.toggle('hidden', !opts.showStats);
+
+    if (opts.showStats) {
+      const cfg = window.TVLevels ? window.TVLevels.getConfig(state.level) : { exitDist: 1000 };
+      $('statStage').textContent = String(state.level).padStart(2, '0');
+      $('statDist').textContent = `${Math.min(cfg.exitDist, Math.round(state.distance))}m`;
+      $('statScore').textContent = String(Math.round(state.score)).padStart(4, '0');
+      $('statBest').textContent = String(Math.round(state.bestScore)).padStart(4, '0');
+      $('statNear').textContent = String(state.nearMisses);
+      $('statCombo').textContent = `×${state.maxCombo}`;
+    }
+
+    $('overlay').classList.remove('hidden');
+  }
+
+  function openMenu() {
+    state.mode = 'menu';
+    state.highBeam = false;
+    state.highBeamLatched = false;
+    if (window.TVAudio) window.TVAudio.updateEngine(0, false, false);
+    showModal({
+      kicker: 'G0564 / RACING / CLOSE-RANGE VISIBILITY',
+      title: 'TUNNEL VISIBILITY',
+      text: 'Headlights reveal hazards only at close range. Steer around hidden obstacles, hold SPACE for High-Beam pulses when you need extra range, collect signal markers to recharge, and race to the sunlit exit.',
+      primaryLabel: `START LEVEL 0${selectedStage}`,
+      onPrimary: () => startLevel(selectedStage, false),
+      showLevels: true,
+      showStats: false
+    });
+    updateHud();
+    render();
+  }
+
+  function startLevel(n, preserveScore) {
+    if (window.TVAudio) window.TVAudio.unlock();
+    const levelNum = n === 2 ? 2 : 1;
+    selectedStage = levelNum;
+    const cfg = window.TVLevels ? window.TVLevels.getConfig(levelNum) : { exitDist: 1000, timeLimit: 0, maxIntegrity: 3, cruiseSpeed: 32 };
+    const course = window.TVLevels ? window.TVLevels.generate(levelNum) : { hazards: [], markers: [] };
+
+    state.level = levelNum;
+    state.elapsed = 0;
+    state.distance = 0;
+    if (!preserveScore) {
+      state.score = 0;
+      state.nearMisses = 0;
+      state.maxCombo = 1;
+    }
+    state.combo = 1;
+    state.comboTimer = 0;
+    state.timer = cfg.timeLimit;
+    state.speed = cfg.cruiseSpeed * 0.45;
+    state.roadOffset = 0;
+    state.headlightsOn = true;
+    state.highBeam = false;
+    state.highBeamLatched = false;
+    state.beamCharge = 100;
+    state.beamLock = false;
+    state.maxIntegrity = cfg.maxIntegrity;
+    state.integrity = cfg.maxIntegrity;
+    state.invuln = 0;
+    state.oilTimer = 0;
+    state.shake = 0;
+    state.flash = 0;
+    state.car = { x: 0, vx: 0, tilt: 0, aim: 0 };
+    state.hazards = course.hazards;
+    state.markers = course.markers;
+    state.particles = [];
+    state.callouts = [];
+    lastCountdownSec = -1;
+
+    state.mode = 'playing';
+    $('overlay').classList.add('hidden');
+    setStatus(
+      levelNum === 1
+        ? 'LEVEL 01 · CALIBRATION — STEER WITH A/D, HOLD SPACE FOR HIGH BEAM.'
+        : 'LEVEL 02 · DEEP SHIFT — SHIFTING WALLS, CURVES, AND 55s COUNTDOWN!',
+      levelNum === 2 ? 'alert' : ''
+    );
+    updateHud();
+    startLoop();
+  }
+
+  function finish(win, msg) {
+    state.mode = win ? (state.level === 1 ? 'stageClear' : 'won') : 'lost';
+    state.highBeam = false;
+    state.highBeamLatched = false;
+    if (window.TVAudio) {
+      window.TVAudio.updateEngine(0, false, false);
+      if (win) window.TVAudio.playWin();
+    }
+    saveBestScore(Math.round(state.score));
+    updateHud();
+    render();
+
+    if (win && state.level === 1) {
+      showModal({
+        kicker: 'SECTOR 01 CLEARED',
+        title: 'CALIBRATION COMPLETE',
+        text: msg,
+        primaryLabel: 'ENTER LEVEL 02 →',
+        onPrimary: () => startLevel(2, true),
+        secondaryLabel: 'REPLAY LEVEL 01',
+        onSecondary: () => startLevel(1, false),
+        showLevels: false,
+        showStats: true
+      });
+    } else if (win) {
+      showModal({
+        kicker: 'MISSION ACCOMPLISHED · G0564',
+        title: 'TUNNEL CONQUERED',
+        text: msg,
+        primaryLabel: 'RACE AGAIN',
+        onPrimary: () => startLevel(1, false),
+        secondaryLabel: 'LEVEL SELECT',
+        onSecondary: openMenu,
+        showLevels: false,
+        showStats: true
+      });
+    } else {
+      showModal({
+        kicker: `SECTOR 0${state.level} FAILED`,
+        title: state.timer <= 0 && state.level === 2 ? 'TIME EXPIRED' : 'VEHICLE DISABLED',
+        text: msg,
+        primaryLabel: `RETRY LEVEL 0${state.level}`,
+        onPrimary: () => startLevel(state.level, false),
+        secondaryLabel: 'LEVEL SELECT',
+        onSecondary: openMenu,
+        showLevels: false,
+        showStats: true
+      });
+    }
+  }
+
+  state.onFinish = finish;
+
+  function togglePauseWithModal() {
     if (state.mode === 'playing') {
       state.mode = 'paused';
-      setLiveIndicator();
-      setStatus('SIMULATION PAUSED — PRESS P OR ESC TO RESUME.');
+      state.highBeam = false;
+      state.highBeamLatched = false;
+      if (window.TVAudio) window.TVAudio.updateEngine(0, false, false);
+      updateHud();
+      showModal({
+        kicker: `SECTOR 0${state.level} · STANDBY`,
+        title: 'PAUSED',
+        text: 'Telemetry frozen. Take a breath, adjust camera view, or resume your run when ready.',
+        primaryLabel: 'RESUME RUN',
+        onPrimary: () => {
+          state.mode = 'playing';
+          $('overlay').classList.add('hidden');
+          updateHud();
+          startLoop();
+        },
+        secondaryLabel: 'RESTART',
+        onSecondary: () => startLevel(state.level, false),
+        showLevels: false,
+        showStats: true
+      });
     } else if (state.mode === 'paused') {
       state.mode = 'playing';
-      setLiveIndicator();
+      $('overlay').classList.add('hidden');
+      updateHud();
       startLoop();
     }
   }
 
-  window.TV = { W, H, state, setStatus, setLiveIndicator, startLoop, togglePause, render };
+  // Patch loop to sync live HUD cleanly each frame.
+  function frameWithHud(now) {
+    if (state.mode !== 'playing') {
+      rafId = 0;
+      render();
+      return;
+    }
+    const rawDt = (now - lastTime) / 1000;
+    lastTime = now;
+    const dt = Math.min(Math.max(rawDt, 0.001), FIXED_DT_MAX);
+    update(dt);
+    updateHud();
+    render();
+    if (state.mode === 'playing') rafId = requestAnimationFrame(frameWithHud);
+  }
 
-  render();
+  function startLoop() {
+    if (rafId) cancelAnimationFrame(rafId);
+    lastTime = performance.now();
+    rafId = requestAnimationFrame(frameWithHud);
+  }
+
+  // Keyboard controls.
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(k)) e.preventDefault();
+    if (window.TVAudio) window.TVAudio.unlock();
+    state.keys[k] = true;
+
+    if (k === 'v' && !e.repeat) {
+      state.cameraMode = state.cameraMode === 'cockpit' ? 'chase' : 'cockpit';
+      syncButtons();
+      render();
+    } else if (k === 'f' && !e.repeat) {
+      state.headlightsOn = !state.headlightsOn;
+      if (window.TVAudio) window.TVAudio.playRelay(state.headlightsOn);
+      syncButtons();
+      render();
+    } else if ((k === 'p' || k === 'escape') && !e.repeat) {
+      if (state.mode === 'playing' || state.mode === 'paused') togglePauseWithModal();
+    } else if (k === 'm' && !e.repeat) {
+      if (window.TVAudio) window.TVAudio.toggleMute();
+      syncButtons();
+    } else if (k === 'r' && !e.repeat) {
+      if (state.mode !== 'menu') startLevel(state.level, false);
+    } else if (k === 'enter' && !e.repeat && state.mode === 'menu') {
+      startLevel(selectedStage, false);
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    state.keys[e.key.toLowerCase()] = false;
+  });
+
+  window.addEventListener('blur', () => {
+    state.keys = {};
+    state.highBeamLatched = false;
+    state.touch = { left: false, right: false, gas: false, brake: false, beam: false };
+  });
+
+  // UI button bindings.
+  $('cameraToggle').onclick = () => {
+    state.cameraMode = state.cameraMode === 'cockpit' ? 'chase' : 'cockpit';
+    syncButtons();
+    render();
+  };
+  $('headlightToggle').onclick = () => {
+    if (window.TVAudio) window.TVAudio.unlock();
+    state.headlightsOn = !state.headlightsOn;
+    if (window.TVAudio) window.TVAudio.playRelay(state.headlightsOn);
+    syncButtons();
+    render();
+  };
+
+  function bindHoldButton(id, onSet) {
+    const el = $(id);
+    if (!el) return;
+    const down = (e) => {
+      e.preventDefault();
+      if (window.TVAudio) window.TVAudio.unlock();
+      el.classList.add('pressed');
+      onSet(true);
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    };
+    const up = (e) => {
+      e.preventDefault();
+      el.classList.remove('pressed');
+      onSet(false);
+    };
+    el.addEventListener('pointerdown', down);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => el.addEventListener(ev, up));
+  }
+
+  bindHoldButton('highBeamBtn', (v) => { state.highBeamLatched = v; });
+  bindHoldButton('steerLeft', (v) => { state.touch.left = v; });
+  bindHoldButton('steerRight', (v) => { state.touch.right = v; });
+  bindHoldButton('touchBrake', (v) => { state.touch.brake = v; });
+  bindHoldButton('touchGas', (v) => { state.touch.gas = v; });
+  bindHoldButton('touchBeam', (v) => { state.touch.beam = v; });
+
+  $('audioToggle').onclick = () => {
+    if (window.TVAudio) window.TVAudio.toggleMute();
+    syncButtons();
+  };
+  $('pauseBtn').onclick = () => {
+    if (state.mode === 'playing' || state.mode === 'paused') togglePauseWithModal();
+  };
+  $('restart').onclick = () => startLevel(state.level, false);
+  $('restartBottom').onclick = () => startLevel(state.level, false);
+
+  [1, 2].forEach((n) => {
+    $('stageBtn' + n).onclick = () => {
+      selectedStage = n;
+      if (state.mode === 'menu') {
+        $('modalButton').textContent = `START LEVEL 0${n}`;
+        syncButtons();
+      } else {
+        startLevel(n, false);
+      }
+    };
+    $('modalStage' + n).onclick = () => {
+      selectedStage = n;
+      $('modalButton').textContent = `START LEVEL 0${n}`;
+      syncButtons();
+    };
+  });
+
+  window.TV = { W, H, state, setStatus, setLiveIndicator, startLoop, togglePause: togglePauseWithModal, startLevel, render };
+
+  // Seed initial preview scene behind the start modal.
+  const previewCourse = window.TVLevels ? window.TVLevels.generate(1) : { hazards: [], markers: [] };
+  state.hazards = previewCourse.hazards;
+  state.markers = previewCourse.markers;
+  openMenu();
 })();
