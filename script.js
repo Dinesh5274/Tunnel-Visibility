@@ -175,10 +175,77 @@
     return { steerInput, gas, brake };
   }
 
+  function hazardHalfWidth(type) {
+    if (type === 'barrier' || type === 'movingBarrier') return 0.22;
+    if (type === 'oil') return 0.19;
+    return 0.13;
+  }
+
+  function updateCollisions(dt) {
+    if (state.invuln > 0) state.invuln = Math.max(0, state.invuln - dt);
+    const carDist = state.distance + 9;
+    const carHalfW = 0.095;
+
+    for (const h of state.hazards) {
+      // Update patrolling barriers strictly within their safe corridor.
+      if (h.type === 'movingBarrier') {
+        const b = window.TVLevels
+          ? window.TVLevels.getSafeBounds(h.dist, state.level)
+          : { left: -1, right: 1 };
+        const minC = b.left + 0.26;
+        const maxC = b.right - 0.26;
+        const mid = (minC + maxC) * 0.5;
+        const amp = Math.max(0.08, (maxC - minC) * 0.44);
+        h.x = mid + Math.sin(state.elapsed * (h.speed || 1.7) + (h.phase || 0)) * amp;
+      }
+
+      if (h.hit) continue;
+      const dz = h.dist - carDist;
+      if (dz < -4 || dz > 5) continue;
+
+      const dx = Math.abs(h.x - state.car.x);
+      const hitThreshold = hazardHalfWidth(h.type) + carHalfW;
+
+      if (dx < hitThreshold) {
+        h.hit = true;
+        if (h.type === 'oil') {
+          state.oilTimer = 1.15;
+          state.shake = Math.max(state.shake, 0.22);
+          state.flash = 0.22;
+          state.flashColor = '#46b5d1';
+          if (window.TVAudio) window.TVAudio.playOil();
+          setStatus('OIL SLICK — TRACTION REDUCED! COUNTER-STEER SMOOTHLY.', 'alert');
+          continue;
+        }
+
+        if (state.invuln > 0) continue;
+        state.integrity = Math.max(0, state.integrity - 1);
+        state.invuln = 1.4;
+        state.combo = 1;
+        state.comboTimer = 0;
+        state.speed *= 0.48;
+        state.shake = 0.48;
+        state.flash = 0.46;
+        state.flashColor = '#eb5f52';
+        if (typeof state.onImpact === 'function') state.onImpact(h.x, 0.08);
+        if (window.TVAudio) window.TVAudio.playCrash();
+
+        if (state.integrity <= 0) {
+          if (typeof state.onFinish === 'function') {
+            state.onFinish(false, 'Hull integrity lost after striking hidden tunnel hazards. Use low-speed caution and pulse High Beam (SPACE) earlier.');
+          }
+          return;
+        }
+        setStatus(`IMPACT! HULL INTEGRITY: ${state.integrity}/${state.maxIntegrity} — STEADY YOUR LINE.`, 'alert');
+      }
+    }
+  }
+
   function update(dt) {
     state.elapsed += dt;
     const { steerInput } = updateDriving(dt);
     updateHeadlights(dt, steerInput);
+    updateCollisions(dt);
   }
 
   function render() {
