@@ -326,10 +326,43 @@
     }
   }
 
+  let lastCountdownSec = -1;
+  function updateTimerAndExit(dt) {
+    const cfg = window.TVLevels ? window.TVLevels.getConfig(state.level) : { timeLimit: 0, exitDist: 1000 };
+    if (cfg.timeLimit > 0) {
+      state.timer -= dt;
+      const whole = Math.ceil(state.timer);
+      if (whole <= 10 && whole > 0 && whole !== lastCountdownSec) {
+        lastCountdownSec = whole;
+        if (window.TVAudio) window.TVAudio.playTick(whole <= 5);
+      }
+      if (state.timer <= 0) {
+        state.timer = 0;
+        if (typeof state.onFinish === 'function') {
+          state.onFinish(false, 'The 55-second countdown expired before you reached the tunnel exit. Balance speed with High-Beam pulses!');
+        }
+        return false;
+      }
+    }
+    if (state.distance >= cfg.exitDist) {
+      const timeBonus = cfg.timeLimit > 0 ? Math.round(state.timer * 25) : 300;
+      addScore(timeBonus);
+      if (typeof state.onFinish === 'function') {
+        const msg = state.level === 1
+          ? `Calibration complete! Time/Safety bonus +${timeBonus}. Level 02 unlocks shifting blast walls, curving geometry, and a 55-second countdown.`
+          : `Tunnel conquered with ${Math.ceil(state.timer)}s to spare! Time bonus +${timeBonus}. Exceptional mastery of close-range visibility.`;
+        state.onFinish(true, msg);
+      }
+      return false;
+    }
+    return true;
+  }
+
   function update(dt) {
     state.elapsed += dt;
     const { steerInput } = updateDriving(dt);
     updateHeadlights(dt, steerInput);
+    if (!updateTimerAndExit(dt)) return;
     updateCollisions(dt);
     if (state.mode === 'playing') updateScoringAndMarkers(dt);
   }

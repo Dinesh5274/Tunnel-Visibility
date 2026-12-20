@@ -128,6 +128,59 @@
       ctx.fillRect(p0.cx - p0.halfW * 0.96, p0.y - 1, elw, Math.max(1, p0.y - p1.y + 2));
       ctx.fillRect(p0.cx + p0.halfW * 0.96 - elw, p0.y - 1, elw, Math.max(1, p0.y - p1.y + 2));
 
+      // Shifting inner blast walls (Level 2 dynamic geometry).
+      if (state.level === 2 && window.TVLevels) {
+        const b0 = window.TVLevels.getSafeBounds(state.distance + z0 * 150, 2);
+        const b1 = window.TVLevels.getSafeBounds(state.distance + z1 * 150, 2);
+        if (b0.active || b1.active) {
+          const wallColor = band ? '#c89535' : '#2b2822';
+          const edgeColor = band ? '#ffe09b' : '#b88833';
+          // Left encroaching barrier.
+          if (b0.left > -0.99 || b1.left > -0.99) {
+            ctx.fillStyle = wallColor;
+            ctx.beginPath();
+            ctx.moveTo(p1.cx - p1.halfW, p1.y);
+            ctx.lineTo(p1.cx + b1.left * p1.halfW, p1.y);
+            ctx.lineTo(p0.cx + b0.left * p0.halfW, p0.y + 1);
+            ctx.lineTo(p0.cx - p0.halfW, p0.y + 1);
+            ctx.closePath();
+            ctx.fill();
+            // Raised wall top face.
+            const wh0 = 26 * p0.scale;
+            const wh1 = 26 * p1.scale;
+            ctx.fillStyle = edgeColor;
+            ctx.beginPath();
+            ctx.moveTo(p1.cx + b1.left * p1.halfW - 4 * p1.scale, p1.y - wh1);
+            ctx.lineTo(p1.cx + b1.left * p1.halfW, p1.y);
+            ctx.lineTo(p0.cx + b0.left * p0.halfW, p0.y + 1);
+            ctx.lineTo(p0.cx + b0.left * p0.halfW - 4 * p0.scale, p0.y - wh0);
+            ctx.closePath();
+            ctx.fill();
+          }
+          // Right encroaching barrier.
+          if (b0.right < 0.99 || b1.right < 0.99) {
+            ctx.fillStyle = wallColor;
+            ctx.beginPath();
+            ctx.moveTo(p1.cx + b1.right * p1.halfW, p1.y);
+            ctx.lineTo(p1.cx + p1.halfW, p1.y);
+            ctx.lineTo(p0.cx + p0.halfW, p0.y + 1);
+            ctx.lineTo(p0.cx + b0.right * p0.halfW, p0.y + 1);
+            ctx.closePath();
+            ctx.fill();
+            const wh0 = 26 * p0.scale;
+            const wh1 = 26 * p1.scale;
+            ctx.fillStyle = edgeColor;
+            ctx.beginPath();
+            ctx.moveTo(p1.cx + b1.right * p1.halfW, p1.y);
+            ctx.lineTo(p1.cx + b1.right * p1.halfW + 4 * p1.scale, p1.y - wh1);
+            ctx.lineTo(p0.cx + b0.right * p0.halfW + 4 * p0.scale, p0.y - wh0);
+            ctx.lineTo(p0.cx + b0.right * p0.halfW, p0.y + 1);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+
       // Wet asphalt longitudinal sheen.
       if (i % 3 === 0) {
         ctx.fillStyle = 'rgba(180, 200, 212, 0.045)';
