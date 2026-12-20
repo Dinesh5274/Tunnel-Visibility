@@ -29,7 +29,7 @@
     elapsed: 0,
     distance: 0,
     score: 0,
-    bestScore: 0,
+    bestScore: loadBestScore(),
     combo: 1,
     maxCombo: 1,
     comboTimer: 0,
@@ -241,11 +241,97 @@
     }
   }
 
+  const BEST_KEY = 'g0564_tunnel_visibility_best';
+  function loadBestScore() {
+    try {
+      const saved = parseInt(localStorage.getItem(BEST_KEY) || '0', 10);
+      return Number.isFinite(saved) && saved > 0 ? saved : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+  function saveBestScore(val) {
+    if (val > state.bestScore) {
+      state.bestScore = val;
+      try {
+        localStorage.setItem(BEST_KEY, String(val));
+      } catch (_) {}
+    }
+  }
+
+  function addScore(points) {
+    state.score += Math.round(points);
+    saveBestScore(state.score);
+  }
+
+  function bumpCombo(delta) {
+    state.combo = Math.min(5, state.combo + delta);
+    state.maxCombo = Math.max(state.maxCombo, state.combo);
+    state.comboTimer = 4.6;
+  }
+
+  function pushCallout(text, x, y, color) {
+    state.callouts.push({ text, x, y, color: color || '#ffe2a8', life: 0.9, maxLife: 0.9 });
+  }
+
+  function updateScoringAndMarkers(dt) {
+    // Passive distance-based scoring scaled by speed and combo.
+    addScore(state.speed * dt * (state.level === 2 ? 1.5 : 1.0));
+
+    if (state.comboTimer > 0) {
+      state.comboTimer -= dt;
+      if (state.comboTimer <= 0) {
+        state.combo = 1;
+        state.comboTimer = 0;
+      }
+    }
+
+    const carDist = state.distance + 9;
+    const carHalfW = 0.095;
+
+    // Collect signal markers.
+    for (const m of state.markers) {
+      if (m.collected) continue;
+      const dz = m.dist - carDist;
+      if (dz < -5 || dz > 6) continue;
+      if (Math.abs(m.x - state.car.x) < 0.24) {
+        m.collected = true;
+        bumpCombo(1);
+        const pts = 150 * state.combo;
+        addScore(pts);
+        state.beamCharge = Math.min(100, state.beamCharge + 14);
+        if (window.TVAudio) window.TVAudio.playMarker(state.combo);
+        if (typeof state.onMarker === 'function') state.onMarker(m.x, 0.08);
+        pushCallout(`+${pts}  BEAM +14%`, W * 0.5 + (m.x - state.car.x) * 200, 290, '#ffe2a8');
+        setStatus(`SIGNAL MARKER CAPTURED · +${pts} PTS (×${state.combo})`, 'good');
+      }
+    }
+
+    // Near-miss bonus for closely dodging solid hazards.
+    for (const h of state.hazards) {
+      if (h.hit || h.nearMissed || h.type === 'oil') continue;
+      if (h.dist < carDist - 1.5 && h.dist > carDist - 8) {
+        const dx = Math.abs(h.x - state.car.x);
+        const hitThreshold = hazardHalfWidth(h.type) + carHalfW;
+        if (dx >= hitThreshold && dx < hitThreshold + 0.19) {
+          h.nearMissed = true;
+          state.nearMisses += 1;
+          bumpCombo(1);
+          const pts = 100 * state.combo;
+          addScore(pts);
+          if (window.TVAudio) window.TVAudio.playNearMiss();
+          pushCallout(`NEAR MISS +${pts}`, W * 0.5 + (h.x < state.car.x ? -95 : 95), 255, '#7fd4e6');
+        }
+      }
+    }
+  }
+
   function update(dt) {
     state.elapsed += dt;
     const { steerInput } = updateDriving(dt);
     updateHeadlights(dt, steerInput);
     updateCollisions(dt);
+    if (state.mode === 'playing') updateScoringAndMarkers(dt);
   }
 
   function render() {
