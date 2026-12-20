@@ -706,12 +706,262 @@
     ctx.restore();
   }
 
+  function drawChaseCar(ctx, state, W) {
+    if (state.invuln > 0 && Math.floor(state.elapsed * 16) % 2 === 0) return;
+    const p = project(state.car.x, PLAYER_Z, state, W);
+    const braking = Boolean(state.keys.s || state.keys.arrowdown || state.touch.brake);
+
+    ctx.save();
+    ctx.translate(p.x, p.y + 8);
+    ctx.rotate((state.car.tilt || 0) * 0.065);
+
+    // Undercar shadow & warm road reflection.
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    ctx.beginPath();
+    ctx.ellipse(0, 26, 40, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tires.
+    ctx.fillStyle = '#0a0e11';
+    ctx.fillRect(-35, 8, 9, 20);
+    ctx.fillRect(26, 8, 9, 20);
+    ctx.fillRect(-33, -18, 7, 14);
+    ctx.fillRect(26, -18, 7, 14);
+
+    // Sculpted coupe silhouette.
+    const body = ctx.createLinearGradient(-34, 0, 34, 0);
+    body.addColorStop(0, '#1e252b');
+    body.addColorStop(0.28, '#4e5962');
+    body.addColorStop(0.5, '#7c878f');
+    body.addColorStop(0.72, '#47525a');
+    body.addColorStop(1, '#1c2329');
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.moveTo(-26, -24);
+    ctx.quadraticCurveTo(0, -30, 26, -24);
+    ctx.lineTo(34, 4);
+    ctx.lineTo(32, 22);
+    ctx.quadraticCurveTo(0, 26, -32, 22);
+    ctx.lineTo(-34, 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Roofline & rear window.
+    ctx.fillStyle = '#0f161c';
+    ctx.beginPath();
+    ctx.moveTo(-20, -21);
+    ctx.quadraticCurveTo(0, -25, 20, -21);
+    ctx.lineTo(24, -4);
+    ctx.lineTo(-24, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(220,235,244,0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-16, -18);
+    ctx.lineTo(16, -18);
+    ctx.stroke();
+
+    // Rear deck spoiler lip.
+    ctx.fillStyle = '#182027';
+    ctx.fillRect(-31, -2, 62, 4);
+
+    // Taillight bar (brightens sharply on braking).
+    const brakeGlow = braking ? 1 : 0.72;
+    ctx.save();
+    ctx.shadowColor = '#f24b3d';
+    ctx.shadowBlur = braking ? 24 : 13;
+    ctx.fillStyle = braking ? '#ff5547' : '#d63e32';
+    ctx.fillRect(-28, 7, 17, 4.5);
+    ctx.fillRect(11, 7, 17, 4.5);
+    ctx.fillStyle = `rgba(255, 195, 185, ${brakeGlow})`;
+    ctx.fillRect(-26, 8.2, 13, 2);
+    ctx.fillRect(13, 8.2, 13, 2);
+    ctx.restore();
+
+    // License plate & twin exhausts.
+    ctx.fillStyle = '#0c1116';
+    ctx.fillRect(-24, 18, 48, 6);
+    ctx.fillStyle = '#d4dde2';
+    ctx.fillRect(-9, 13, 18, 4);
+    ctx.fillStyle = '#8b979e';
+    ctx.fillRect(-19, 19, 7, 3.5);
+    ctx.fillRect(12, 19, 7, 3.5);
+
+    ctx.restore();
+  }
+
+  function drawCockpit(ctx, state, W, H) {
+    const tilt = state.car.tilt || 0;
+    const kmh = Math.round(state.speed * 2.55);
+    const isHigh = state.highBeam && state.beamCharge > 0;
+    ctx.save();
+
+    // Subtle A-pillars flanking the far screen edge.
+    ctx.fillStyle = 'rgba(4, 7, 11, 0.94)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(34, 0);
+    ctx.lineTo(84, 412);
+    ctx.lineTo(0, 440);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(W, 0);
+    ctx.lineTo(W - 34, 0);
+    ctx.lineTo(W - 84, 412);
+    ctx.lineTo(W, 440);
+    ctx.closePath();
+    ctx.fill();
+
+    // Thin metallic pillar trim.
+    ctx.strokeStyle = 'rgba(130, 150, 165, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(33, 0);
+    ctx.lineTo(83, 412);
+    ctx.moveTo(W - 33, 0);
+    ctx.lineTo(W - 83, 412);
+    ctx.stroke();
+
+    // Compact rear-view mirror.
+    ctx.fillStyle = '#090e13';
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - 58, 10, 116, 22, 6);
+    ctx.fill();
+    ctx.fillStyle = '#25333d';
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - 52, 13, 104, 15, 4);
+    ctx.fill();
+    ctx.fillStyle = state.level === 2 ? 'rgba(242, 196, 116, 0.25)' : 'rgba(160, 190, 210, 0.22)';
+    ctx.beginPath();
+    ctx.arc(W / 2 + tilt * 12, 20, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Low sleek dashboard cowl (stays below y=408 so bumper line is never hidden).
+    const dash = ctx.createLinearGradient(0, 404, 0, H);
+    dash.addColorStop(0, '#222b32');
+    dash.addColorStop(0.24, '#11181e');
+    dash.addColorStop(1, '#05080c');
+    ctx.fillStyle = dash;
+    ctx.beginPath();
+    ctx.moveTo(0, 434);
+    ctx.quadraticCurveTo(W / 2, 396, W, 434);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(180, 198, 210, 0.24)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 434);
+    ctx.quadraticCurveTo(W / 2, 396, W, 434);
+    ctx.stroke();
+
+    // Left instrument cluster: Speed + RPM arc.
+    ctx.fillStyle = '#070c10';
+    ctx.beginPath();
+    ctx.roundRect(76, 428, 178, 58, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(190, 206, 216, 0.24)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#8fa0aa';
+    ctx.font = '600 8px Inter, sans-serif';
+    ctx.fillText('SPEED', 92, 443);
+    ctx.fillStyle = '#f2c474';
+    ctx.font = '700 22px Inter, sans-serif';
+    ctx.fillText(String(kmh).padStart(3, '0'), 92, 469);
+    ctx.fillStyle = '#8fa0aa';
+    ctx.font = '600 8px Inter, sans-serif';
+    ctx.fillText('KM/H', 142, 469);
+
+    ctx.strokeStyle = 'rgba(160, 180, 192, 0.2)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(214, 463, 20, Math.PI, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = kmh > 125 ? '#eb5f52' : '#f2c474';
+    ctx.beginPath();
+    ctx.arc(214, 463, 20, Math.PI, Math.PI + Math.PI * Math.min(1, kmh / 155));
+    ctx.stroke();
+
+    // Right console: Live Beam Charge & Mode LED bar.
+    ctx.fillStyle = '#070c10';
+    ctx.beginPath();
+    ctx.roundRect(W - 254, 428, 178, 58, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(190, 206, 216, 0.24)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#8fa0aa';
+    ctx.font = '600 8px Inter, sans-serif';
+    ctx.fillText('HEADLAMP ARRAY', W - 238, 443);
+    ctx.fillStyle = isHigh ? '#7fd4e6' : (state.headlightsOn ? '#f2c474' : '#eb5f52');
+    ctx.font = '700 11px Inter, sans-serif';
+    ctx.fillText(isHigh ? 'HIGH BEAM PULSE' : (state.headlightsOn ? 'LOW BEAM ACTIVE' : 'LIGHTS OFF'), W - 238, 460);
+
+    // Charge bar.
+    ctx.fillStyle = '#151e26';
+    ctx.fillRect(W - 238, 468, 146, 7);
+    ctx.fillStyle = state.beamCharge < 22 ? '#eb5f52' : (isHigh ? '#7fd4e6' : '#f2c474');
+    ctx.fillRect(W - 238, 468, 146 * (state.beamCharge / 100), 7);
+
+    // Center steering wheel coupled to live steering input.
+    ctx.save();
+    ctx.translate(W / 2, 486);
+    ctx.rotate(tilt * 0.24);
+    ctx.strokeStyle = '#06090c';
+    ctx.lineWidth = 16;
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, Math.PI * 1.07, Math.PI * 1.93);
+    ctx.stroke();
+    ctx.strokeStyle = '#4e5b65';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, Math.PI * 1.07, Math.PI * 1.93);
+    ctx.stroke();
+    // Amber center-top racing stripe on the wheel!
+    ctx.strokeStyle = '#f2c474';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, Math.PI * 1.47, Math.PI * 1.53);
+    ctx.stroke();
+    // Spokes.
+    ctx.strokeStyle = '#151d24';
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-52, -30);
+    ctx.lineTo(-10, -2);
+    ctx.lineTo(10, -2);
+    ctx.lineTo(52, -30);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -40);
+    ctx.stroke();
+    ctx.fillStyle = '#202931';
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f2c474';
+    ctx.font = '700 7px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('0564', 0, 2.5);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
   function draw(ctx, state, W, H) {
     drawBaseGeometry(ctx, state, W, H);
     drawExitPortal(ctx, state, W, H, false);
     drawEntities(ctx, state, W);
     drawDarknessMask(ctx, state, W, H);
     drawBeamGlow(ctx, state, W);
+    if (state.cameraMode === 'chase') drawChaseCar(ctx, state, W);
+    else drawCockpit(ctx, state, W, H);
   }
 
   window.TVRenderer = {
