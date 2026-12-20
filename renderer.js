@@ -114,7 +114,88 @@
         ctx.closePath();
         ctx.fill();
       }
+
+      // Edge lines.
+      const elw = Math.max(1, p0.scale * 4);
+      ctx.fillStyle = 'rgba(218, 224, 226, 0.55)';
+      ctx.fillRect(p0.cx - p0.halfW * 0.96, p0.y - 1, elw, Math.max(1, p0.y - p1.y + 2));
+      ctx.fillRect(p0.cx + p0.halfW * 0.96 - elw, p0.y - 1, elw, Math.max(1, p0.y - p1.y + 2));
+
+      // Wet asphalt longitudinal sheen.
+      if (i % 3 === 0) {
+        ctx.fillStyle = 'rgba(180, 200, 212, 0.045)';
+        ctx.beginPath();
+        ctx.ellipse(
+          p0.cx + Math.sin(i * 1.9 + state.distance * 0.03) * p0.halfW * 0.45,
+          p0.y,
+          p0.halfW * 0.16,
+          Math.max(1, p0.scale * 3.2),
+          0, 0, Math.PI * 2
+        );
+        ctx.fill();
+      }
     }
+
+    // Tunnel vaulted concrete ribs, sodium ceiling strips, and reflector delineators.
+    const ribCount = 10;
+    const ribSpacing = 1 / ribCount;
+    const ribPhase = ((state.distance * 0.0115) % ribSpacing);
+    for (let i = ribCount - 1; i >= 0; i--) {
+      const z = i * ribSpacing + (ribSpacing - ribPhase);
+      if (z <= 0.01 || z > 1.02) continue;
+      const p = project(0, z, state, W);
+      const n = p.scale;
+      const wallX = p.halfW * 1.09;
+      const archTop = p.y - (58 + n * 355);
+
+      // Concrete rib arch.
+      ctx.strokeStyle = `rgba(92, 108, 120, ${0.14 + n * 0.34})`;
+      ctx.lineWidth = Math.max(1.5, n * 14);
+      ctx.beginPath();
+      ctx.moveTo(p.cx - wallX, p.y);
+      ctx.lineTo(p.cx - wallX, Math.max(-20, archTop + 40 * n));
+      ctx.quadraticCurveTo(p.cx, archTop - 16 * n, p.cx + wallX, Math.max(-20, archTop + 40 * n));
+      ctx.lineTo(p.cx + wallX, p.y);
+      ctx.stroke();
+
+      // Overhead sodium light fixture (every other rib).
+      if (i % 2 === 0 && archTop > -10) {
+        const fw = Math.max(10, n * 58);
+        const fh = Math.max(2, n * 6);
+        const lampY = Math.max(4, archTop + 18 * n);
+        ctx.fillStyle = `rgba(255, 214, 148, ${0.2 + n * 0.45})`;
+        ctx.fillRect(p.cx - fw / 2, lampY, fw, fh);
+
+        // Soft road reflection beneath fixture.
+        const pool = ctx.createRadialGradient(p.cx, p.y - n * 6, 1, p.cx, p.y - n * 6, p.halfW * 0.55);
+        pool.addColorStop(0, `rgba(242, 196, 116, ${0.06 + n * 0.06})`);
+        pool.addColorStop(1, 'rgba(242, 196, 116, 0)');
+        ctx.fillStyle = pool;
+        ctx.fillRect(p.cx - p.halfW * 0.6, p.y - 26 * n, p.halfW * 1.2, 52 * n);
+      }
+
+      // Roadside reflector posts.
+      const postH = Math.max(3, n * 24);
+      const postW = Math.max(2, n * 6.5);
+      for (const side of [-1, 1]) {
+        const px = p.cx + side * (p.halfW * 1.04);
+        ctx.fillStyle = '#1b232a';
+        ctx.fillRect(px - postW / 2, p.y - postH, postW, postH);
+        const amber = (Math.floor(state.distance / 28) + i) % 2 === 0;
+        ctx.fillStyle = amber
+          ? `rgba(242, 196, 116, ${0.32 + n * 0.68})`
+          : `rgba(235, 95, 82, ${0.28 + n * 0.62})`;
+        ctx.fillRect(px - postW / 2, p.y - postH * 0.78, postW, Math.max(2, postH * 0.24));
+      }
+    }
+
+    // Subtle tunnel aperture glow straight ahead.
+    const vp = project(0, 1.0, state, W);
+    const haze = ctx.createRadialGradient(vp.cx, vp.y, 4, vp.cx, vp.y, 130);
+    haze.addColorStop(0, 'rgba(130, 160, 180, 0.16)');
+    haze.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(vp.cx - 140, vp.y - 120, 280, 240);
   }
 
   function draw(ctx, state, W, H) {
