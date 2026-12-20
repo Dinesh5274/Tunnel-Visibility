@@ -205,6 +205,221 @@
     ctx.fillRect(vp.cx - 140, vp.y - 120, 280, 240);
   }
 
+  function drawHazardSprite(ctx, h, state, W) {
+    const z = (h.dist - state.distance) / 150;
+    if (z <= 0.008 || z > 1.02) return;
+    const p = project(h.x, z, state, W);
+    const s = p.scale;
+    const vis = getBeamVisibility(h.x, z, state);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Subtle ground contact shadow.
+    if (h.type !== 'oil') {
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      ctx.beginPath();
+      ctx.ellipse(0, 2 * s, (h.type === 'barrier' || h.type === 'movingBarrier' ? 54 : 28) * s, 9 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (h.type === 'barrier' || h.type === 'movingBarrier') {
+      const w = 104 * s;
+      const bh = 38 * s;
+      const isMoving = h.type === 'movingBarrier';
+
+      // Concrete base feet.
+      ctx.fillStyle = '#2b3238';
+      ctx.fillRect(-w * 0.44, -bh * 0.25, w * 0.16, bh * 0.3);
+      ctx.fillRect(w * 0.28, -bh * 0.25, w * 0.16, bh * 0.3);
+
+      // Main slab.
+      ctx.fillStyle = isMoving ? '#3b3424' : '#3a4046';
+      ctx.fillRect(-w / 2, -bh, w, bh * 0.85);
+      ctx.fillStyle = isMoving ? '#d9a43d' : '#b83f35';
+      ctx.fillRect(-w / 2, -bh * 0.92, w, bh * 0.56);
+
+      // Diagonal chevron stripes.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-w / 2, -bh * 0.92, w, bh * 0.56);
+      ctx.clip();
+      ctx.fillStyle = isMoving ? '#181a1c' : '#f2dfc0';
+      const step = Math.max(6, 18 * s);
+      for (let x = -w; x < w; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, -bh);
+        ctx.lineTo(x + step * 0.45, -bh);
+        ctx.lineTo(x + step * 0.1, -bh * 0.2);
+        ctx.lineTo(x - step * 0.35, -bh * 0.2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Top rail & outline.
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = Math.max(0.8, 1.4 * s);
+      ctx.strokeRect(-w / 2, -bh, w, bh * 0.85);
+
+      // End reflector beacons (glow sharply when lit).
+      const pulse = 0.65 + 0.35 * Math.sin(state.elapsed * (isMoving ? 14 : 6));
+      for (const side of [-1, 1]) {
+        const bx = side * (w * 0.42);
+        const by = -bh * 1.06;
+        ctx.fillStyle = isMoving ? `rgba(255, 198, 70, ${0.4 + vis * 0.6 * pulse})` : `rgba(255, 92, 76, ${0.35 + vis * 0.65 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, Math.max(2, 6 * s), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (h.type === 'tire') {
+      const rx = 24 * s;
+      const ry = 13 * s;
+      for (let row = 0; row < 2; row++) {
+        const ty = -ry * (0.65 + row * 1.15);
+        ctx.fillStyle = '#121619';
+        ctx.beginPath();
+        ctx.ellipse(0, ty, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#5a646b';
+        ctx.lineWidth = Math.max(1.2, 4 * s);
+        ctx.stroke();
+        ctx.fillStyle = '#252c31';
+        ctx.beginPath();
+        ctx.ellipse(0, ty, rx * 0.42, ry * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Reflective scuff band.
+        ctx.strokeStyle = `rgba(220, 228, 232, ${0.15 + vis * 0.45})`;
+        ctx.lineWidth = Math.max(0.8, 2 * s);
+        ctx.beginPath();
+        ctx.arc(0, ty, rx * 0.66, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      }
+    } else if (h.type === 'crate') {
+      const sz = 44 * s;
+      const x0 = -sz / 2;
+      const y0 = -sz * 0.94;
+      ctx.fillStyle = '#8b633d';
+      ctx.fillRect(x0, y0, sz, sz * 0.94);
+      ctx.fillStyle = '#6e4d2e';
+      ctx.fillRect(x0, y0, sz, sz * 0.22);
+      ctx.strokeStyle = '#c69e70';
+      ctx.lineWidth = Math.max(1, 2.2 * s);
+      ctx.strokeRect(x0, y0, sz, sz * 0.94);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + sz, y0 + sz * 0.94);
+      ctx.moveTo(x0 + sz, y0);
+      ctx.lineTo(x0, y0 + sz * 0.94);
+      ctx.stroke();
+      // Amber hazard tape band.
+      ctx.fillStyle = '#e5b85c';
+      ctx.fillRect(x0 + sz * 0.1, y0 + sz * 0.38, sz * 0.8, sz * 0.16);
+    } else if (h.type === 'cones') {
+      for (const ox of [-16, 16]) {
+        ctx.save();
+        ctx.translate(ox * s, 0);
+        const cw = 20 * s;
+        const ch = 36 * s;
+        ctx.fillStyle = '#24292e';
+        ctx.fillRect(-cw * 0.62, -ch * 0.12, cw * 1.24, ch * 0.16);
+        ctx.fillStyle = '#e2622f';
+        ctx.beginPath();
+        ctx.moveTo(0, -ch);
+        ctx.lineTo(cw * 0.48, -ch * 0.08);
+        ctx.lineTo(-cw * 0.48, -ch * 0.08);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#f2f4f5';
+        ctx.beginPath();
+        ctx.moveTo(-cw * 0.18, -ch * 0.62);
+        ctx.lineTo(cw * 0.18, -ch * 0.62);
+        ctx.lineTo(cw * 0.28, -ch * 0.42);
+        ctx.lineTo(-cw * 0.28, -ch * 0.42);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (h.type === 'oil') {
+      const rx = 56 * s;
+      const ry = 18 * s;
+      const og = ctx.createRadialGradient(-rx * 0.2, -ry * 0.1, 2 * s, 0, 0, rx);
+      og.addColorStop(0, '#0a0e12');
+      og.addColorStop(0.55, '#192a34');
+      og.addColorStop(0.82, '#2d2336');
+      og.addColorStop(1, 'rgba(10,14,18,0)');
+      ctx.fillStyle = og;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(120, 210, 225, ${0.15 + vis * 0.45})`;
+      ctx.lineWidth = Math.max(1, 2 * s);
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.15, -ry * 0.15, rx * 0.55, ry * 0.45, -0.1, 0.2, 2.2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawMarkerSprite(ctx, m, state, W) {
+    if (m.collected) return;
+    const z = (m.dist - state.distance) / 150;
+    if (z <= 0.01 || z > 1.0) return;
+    const p = project(m.x, z, state, W);
+    const s = p.scale;
+    const bob = Math.sin(state.elapsed * 5 + m.dist) * 8 * s;
+    const vis = getBeamVisibility(m.x, z, state);
+
+    ctx.save();
+    ctx.translate(p.x, p.y - 24 * s + bob);
+
+    // Outer pulsing ring.
+    const ringR = (18 + Math.sin(state.elapsed * 6) * 2.5) * s;
+    ctx.strokeStyle = `rgba(255, 222, 148, ${0.42 + vis * 0.58})`;
+    ctx.lineWidth = Math.max(1.2, 2.4 * s);
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner diamond core.
+    const dr = 11 * s;
+    ctx.fillStyle = '#f5ca73';
+    ctx.beginPath();
+    ctx.moveTo(0, -dr);
+    ctx.lineTo(dr * 0.8, 0);
+    ctx.lineTo(0, dr);
+    ctx.lineTo(-dr * 0.8, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fff5da';
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1.5, 3.8 * s), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawEntities(ctx, state, W) {
+    const items = [];
+    for (const h of state.hazards || []) {
+      if (h.dist > state.distance - 2 && h.dist < state.distance + 152) {
+        items.push({ kind: 'h', dist: h.dist, ref: h });
+      }
+    }
+    for (const m of state.markers || []) {
+      if (!m.collected && m.dist > state.distance - 2 && m.dist < state.distance + 152) {
+        items.push({ kind: 'm', dist: m.dist, ref: m });
+      }
+    }
+    // Painter's algorithm: farthest first.
+    items.sort((a, b) => b.dist - a.dist);
+    for (const it of items) {
+      if (it.kind === 'h') drawHazardSprite(ctx, it.ref, state, W);
+      else drawMarkerSprite(ctx, it.ref, state, W);
+    }
+  }
   function getBeamRange(state) {
     if (!state.headlightsOn && !state.highBeam) return 0;
     if (state.highBeam && state.beamCharge > 0) return state.level === 2 ? 0.56 : 0.64;
@@ -362,6 +577,7 @@
 
   function draw(ctx, state, W, H) {
     drawBaseGeometry(ctx, state, W, H);
+    drawEntities(ctx, state, W);
     drawDarknessMask(ctx, state, W, H);
     drawBeamGlow(ctx, state, W);
   }
