@@ -207,8 +207,26 @@
 
   function getBeamRange(state) {
     if (!state.headlightsOn && !state.highBeam) return 0;
-    if (state.highBeam && state.beamCharge > 0) return state.level === 2 ? 0.54 : 0.62;
-    return state.level === 2 ? 0.28 : 0.34;
+    if (state.highBeam && state.beamCharge > 0) return state.level === 2 ? 0.56 : 0.64;
+    return state.level === 2 ? 0.29 : 0.35;
+  }
+
+  function getBeamVisibility(worldX, z, state) {
+    const range = getBeamRange(state);
+    if (range <= 0) {
+      return z < 0.095 ? Math.max(0, 1 - z / 0.095) * 0.65 : 0;
+    }
+    const dz = z - PLAYER_Z;
+    if (dz < -0.02 || dz > range) return 0;
+    const isHigh = state.highBeam && state.beamCharge > 0;
+    const t = Math.max(0, dz / range);
+    const beamCenter = state.car.x + (state.car.aim || 0) * 0.42 * t;
+    const halfSpread = 0.24 + t * (isHigh ? 0.68 : 0.54);
+    const distX = Math.abs(worldX - beamCenter);
+    if (distX > halfSpread) return 0;
+    const edgeFade = Math.min(1, (halfSpread - distX) / Math.max(0.08, halfSpread * 0.35));
+    const depthFade = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.28);
+    return edgeFade * depthFade;
   }
 
   function drawDarknessMask(ctx, state, W, H) {
@@ -358,6 +376,7 @@
     wallBoundsAt,
     project,
     getBeamRange,
+    getBeamVisibility,
     draw
   };
 })();
