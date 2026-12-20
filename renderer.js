@@ -497,6 +497,81 @@
     return edgeFade * depthFade;
   }
 
+  function drawExitPortal(ctx, state, W, H, onLightMask) {
+    const cfg = window.TVLevels ? window.TVLevels.getConfig(state.level) : { exitDist: 1000 };
+    const rem = cfg.exitDist - state.distance;
+    if (rem > 280 || rem < -20) return;
+
+    const z = Math.max(0.02, Math.min(1.0, rem / 155));
+    const p = project(0, z, state, W);
+    const s = p.scale;
+    const intensity = Math.max(0, Math.min(1, 1 - rem / 280));
+    const archW = p.halfW * 0.96;
+    const archH = Math.max(32, s * 255);
+
+    if (onLightMask) {
+      const r = Math.max(40, archW * (1.2 + intensity * 1.1));
+      const lg = lctx.createRadialGradient(p.cx, p.y - archH * 0.42, 4, p.cx, p.y - archH * 0.42, r);
+      lg.addColorStop(0, `rgba(0,0,0,${Math.min(1, 0.4 + intensity * 0.8)})`);
+      lg.addColorStop(0.55, `rgba(0,0,0,${intensity * 0.48})`);
+      lg.addColorStop(1, 'rgba(0,0,0,0)');
+      lctx.fillStyle = lg;
+      lctx.beginPath();
+      lctx.arc(p.cx, p.y - archH * 0.42, r, 0, Math.PI * 2);
+      lctx.fill();
+      return;
+    }
+
+    ctx.save();
+    // Bright sunlit arch opening.
+    const grad = ctx.createRadialGradient(p.cx, p.y - archH * 0.35, 2, p.cx, p.y - archH * 0.35, archW * 1.25);
+    grad.addColorStop(0, `rgba(255, 250, 232, ${0.42 + intensity * 0.58})`);
+    grad.addColorStop(0.55, `rgba(246, 212, 146, ${0.28 + intensity * 0.5})`);
+    grad.addColorStop(1, 'rgba(246, 212, 146, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(p.cx - archW, p.y);
+    ctx.lineTo(p.cx - archW, p.y - archH * 0.72);
+    ctx.quadraticCurveTo(p.cx, p.y - archH * 1.28, p.cx + archW, p.y - archH * 0.72);
+    ctx.lineTo(p.cx + archW, p.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Overhead EXIT gantry sign.
+    if (s > 0.1) {
+      const signW = Math.max(46, s * 116);
+      const signH = Math.max(14, s * 28);
+      const signY = Math.max(14, p.y - archH * 0.94 - signH);
+      ctx.fillStyle = '#18543d';
+      ctx.strokeStyle = '#9be8c1';
+      ctx.lineWidth = Math.max(1, 2 * s);
+      ctx.fillRect(p.cx - signW / 2, signY, signW, signH);
+      ctx.strokeRect(p.cx - signW / 2, signY, signW, signH);
+      ctx.fillStyle = '#ecfff5';
+      ctx.font = `700 ${Math.max(8, Math.round(14 * s))}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('EXIT', p.cx, signY + signH / 2 + 0.5);
+    }
+
+    // Checkered finish strip across the asphalt at the portal base.
+    const cells = 12;
+    const cw = (archW * 2) / cells;
+    const ch = Math.max(3, s * 14);
+    for (let i = 0; i < cells; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.88)' : 'rgba(20,24,28,0.85)';
+      ctx.fillRect(p.cx - archW + i * cw, p.y - ch / 2, cw + 0.5, ch);
+    }
+
+    // Full-screen daylight burst right at the exit threshold.
+    if (rem < 26) {
+      const burst = Math.max(0, 1 - rem / 26) * 0.65;
+      ctx.fillStyle = `rgba(255, 248, 226, ${burst})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
+  }
+
   function drawDarknessMask(ctx, state, W, H) {
     const baseDark = state.level === 2 ? 0.965 : 0.915;
     lctx.save();
@@ -586,6 +661,9 @@
       lctx.fill();
     }
 
+    // Carve exit daylight glow through darkness mask.
+    drawExitPortal(ctx, state, W, H, true);
+
     lctx.restore();
     ctx.drawImage(lightCanvas, 0, 0, W, H);
   }
@@ -630,6 +708,7 @@
 
   function draw(ctx, state, W, H) {
     drawBaseGeometry(ctx, state, W, H);
+    drawExitPortal(ctx, state, W, H, false);
     drawEntities(ctx, state, W);
     drawDarknessMask(ctx, state, W, H);
     drawBeamGlow(ctx, state, W);
