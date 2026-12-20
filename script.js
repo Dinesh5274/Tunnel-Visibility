@@ -405,6 +405,7 @@
     state.elapsed += dt;
     const { steerInput } = updateDriving(dt);
     updateHeadlights(dt, steerInput);
+    if (window.TVAudio) window.TVAudio.updateEngine(state.speed, state.mode === 'playing', state.highBeam);
     if (!updateTimerAndExit(dt)) return;
     updateCollisions(dt);
     if (state.mode === 'playing') updateScoringAndMarkers(dt);
