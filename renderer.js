@@ -954,7 +954,132 @@
     ctx.restore();
   }
 
+  function drawAtmosphereFX(ctx, state, W, H) {
+    // Illuminated dust motes drifting through the headlight beams.
+    const beamZ = getBeamRange(state);
+    if (beamZ > 0) {
+      const carP = project(state.car.x, PLAYER_Z, state, W);
+      const isHigh = state.highBeam && state.beamCharge > 0;
+      ctx.save();
+      ctx.fillStyle = isHigh ? 'rgba(220, 248, 255, 0.55)' : 'rgba(255, 234, 190, 0.45)';
+      const count = isHigh ? 24 : 14;
+      for (let i = 0; i < count; i++) {
+        const tz = ((i * 0.137 + state.elapsed * (0.45 + (i % 4) * 0.12)) % 1) * beamZ;
+        const spread = ((Math.sin(i * 19.3) * 0.5)) * (0.35 + tz * 1.15);
+        const dp = project(state.car.x + spread + (state.car.aim || 0) * 0.3 * tz, PLAYER_Z + tz, state, W);
+        if (Math.abs(dp.x - carP.x) > 250) continue;
+        const r = Math.max(0.8, (1.1 + (i % 3) * 0.5) * dp.scale);
+        ctx.globalAlpha = (1 - tz / beamZ) * 0.45;
+        ctx.beginPath();
+        ctx.arc(dp.x, dp.y - (8 + (i * 13) % 52) * dp.scale, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Peripheral velocity streaks when driving fast.
+    if (state.speed > 26) {
+      ctx.save();
+      const alpha = Math.min(0.28, (state.speed - 26) / 110);
+      ctx.strokeStyle = `rgba(210, 228, 238, ${alpha})`;
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 16; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const y = ((i * 41 + state.roadOffset * 14) % (H - 70)) + 20;
+        const x = side < 0 ? 12 + ((i * 17) % 68) : W - 12 - ((i * 17) % 68);
+        const len = 16 + state.speed * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + side * 6, y + len);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Active impact sparks & marker burst particles.
+    for (const p of state.particles || []) {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (0.5 + a * 0.6), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Floating score / near-miss callouts.
+    for (const c of state.callouts || []) {
+      const a = Math.max(0, c.life / c.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.font = '700 13px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#070b0f';
+      ctx.fillText(c.text, c.x + 1, c.y + 1);
+      ctx.fillStyle = c.color;
+      ctx.fillText(c.text, c.x, c.y);
+      ctx.restore();
+    }
+
+    // Compact diegetic HUD readout inside top-left of viewport.
+    ctx.save();
+    ctx.fillStyle = 'rgba(232, 238, 242, 0.78)';
+    ctx.font = '600 10px Inter, sans-serif';
+    ctx.fillText(state.level === 1 ? 'SECTOR 01  ·  CALIBRATION' : 'SECTOR 02  ·  DEEP SHIFT', 18, 24);
+    ctx.fillStyle = state.highBeam ? '#7fd4e6' : (state.headlightsOn ? '#f2c474' : '#eb5f52');
+    ctx.fillText(state.highBeam ? 'HIGH BEAM  ·  BOOST ACTIVE' : (state.headlightsOn ? 'LOW BEAM  ·  CLOSE RANGE' : 'BEAM OFF  ·  STEALTH RECHARGE'), 18, 40);
+
+    // Level 1 opening onboarding tip.
+    if (state.level === 1 && state.mode === 'playing' && state.distance < 120) {
+      const a = Math.min(1, (120 - state.distance) / 40);
+      ctx.globalAlpha = a * 0.92;
+      ctx.fillStyle = 'rgba(12, 18, 24, 0.78)';
+      ctx.strokeStyle = 'rgba(242, 196, 116, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - 175, 58, 350, 26, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffe2a8';
+      ctx.textAlign = 'center';
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.fillText('A / D STEER   ·   HOLD SPACE FOR HIGH BEAM   ·   REACH 1000M EXIT', W / 2, 75);
+    }
+
+    // Level 2 shifting-wall warning indicator.
+    if (state.level === 2 && state.mode === 'playing') {
+      const ahead = window.TVLevels ? window.TVLevels.getSafeBounds(state.distance + 60, 2) : { active: false };
+      if (ahead.active && (ahead.right - ahead.left) < 1.38) {
+        const pulse = 0.65 + 0.35 * Math.sin(state.elapsed * 12);
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = 'rgba(255, 198, 92, 0.95)';
+        ctx.textAlign = 'center';
+        ctx.font = '700 10.5px Inter, sans-serif';
+        ctx.fillText('⚠ SHIFTING TUNNEL WALLS AHEAD', W / 2, 68);
+      }
+    }
+    ctx.restore();
+
+    // Screen impact / oil slick edge flash.
+    if (state.flash > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.45, state.flash);
+      const fg = ctx.createRadialGradient(W / 2, H / 2, 120, W / 2, H / 2, 460);
+      fg.addColorStop(0, 'rgba(0,0,0,0)');
+      fg.addColorStop(1, state.flashColor || '#eb5f52');
+      ctx.fillStyle = fg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+  }
+
   function draw(ctx, state, W, H) {
+    ctx.save();
+    if (state.shake > 0) {
+      const mag = state.shake * 16;
+      ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+    }
     drawBaseGeometry(ctx, state, W, H);
     drawExitPortal(ctx, state, W, H, false);
     drawEntities(ctx, state, W);
@@ -962,6 +1087,8 @@
     drawBeamGlow(ctx, state, W);
     if (state.cameraMode === 'chase') drawChaseCar(ctx, state, W);
     else drawCockpit(ctx, state, W, H);
+    drawAtmosphereFX(ctx, state, W, H);
+    ctx.restore();
   }
 
   window.TVRenderer = {

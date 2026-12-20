@@ -358,6 +358,49 @@
     return true;
   }
 
+  function spawnBurst(worldX, color, count) {
+    const cx = W * 0.5 + (worldX - state.car.x) * 200;
+    const cy = 365;
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 65 + Math.random() * 195;
+      state.particles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 45,
+        size: 2 + Math.random() * 3,
+        color,
+        life: 0.45 + Math.random() * 0.3,
+        maxLife: 0.75
+      });
+    }
+  }
+
+  state.onImpact = (hx) => spawnBurst(hx, '#ff8e6b', 22);
+  state.onMarker = (mx) => spawnBurst(mx, '#ffe2a8', 16);
+
+  function updateFX(dt) {
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 1.4);
+    if (state.flash > 0) state.flash = Math.max(0, state.flash - dt * 1.6);
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 180 * dt;
+      p.life -= dt;
+      if (p.life <= 0) state.particles.splice(i, 1);
+    }
+
+    for (let i = state.callouts.length - 1; i >= 0; i--) {
+      const c = state.callouts[i];
+      c.y -= 42 * dt;
+      c.life -= dt;
+      if (c.life <= 0) state.callouts.splice(i, 1);
+    }
+  }
+
   function update(dt) {
     state.elapsed += dt;
     const { steerInput } = updateDriving(dt);
@@ -365,6 +408,7 @@
     if (!updateTimerAndExit(dt)) return;
     updateCollisions(dt);
     if (state.mode === 'playing') updateScoringAndMarkers(dt);
+    updateFX(dt);
   }
 
   function render() {
