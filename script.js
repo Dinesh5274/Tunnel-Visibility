@@ -123,12 +123,62 @@
     }
   }
 
-  function update(dt) {
-    state.elapsed += dt;
+  function updateDriving(dt) {
     const steerInput = (state.keys.d || state.keys.arrowright || state.touch.right ? 1 : 0) -
       (state.keys.a || state.keys.arrowleft || state.touch.left ? 1 : 0);
-    updateHeadlights(dt, steerInput);
+    const gas = Boolean(state.keys.w || state.keys.arrowup || state.touch.gas);
+    const brake = Boolean(state.keys.s || state.keys.arrowdown || state.touch.brake);
+
+    const cfg = window.TVLevels ? window.TVLevels.getConfig(state.level) : {
+      cruiseSpeed: 30, minSpeed: 14, maxSpeed: 48
+    };
+
+    // Velocity target driven by throttle/brake inputs.
+    let targetSpeed = cfg.cruiseSpeed;
+    if (gas) targetSpeed = cfg.maxSpeed;
+    else if (brake) targetSpeed = cfg.minSpeed;
+
+    const accelRate = brake ? 4.2 : (gas ? 2.4 : 1.7);
+    state.speed += (targetSpeed - state.speed) * Math.min(1, dt * accelRate);
+
+    // Steering inertia (oil slick lowers grip and adds brief slide).
+    if (state.oilTimer > 0) state.oilTimer = Math.max(0, state.oilTimer - dt);
+    const grip = state.oilTimer > 0 ? 3.2 : 12.5;
+    const maxLat = state.oilTimer > 0 ? 1.85 : 1.52;
+    const speedFactor = 0.68 + Math.min(0.45, state.speed / 120);
+    const targetVx = steerInput * maxLat * speedFactor + (state.oilTimer > 0 ? Math.sin(state.elapsed * 9) * 0.55 : 0);
+    state.car.vx += (targetVx - state.car.vx) * Math.min(1, dt * grip);
+    state.car.x += state.car.vx * dt;
+    state.car.tilt += (steerInput * 0.9 - state.car.tilt) * Math.min(1, dt * 10);
+
+    // Clamp to road shoulders (and shifting blast walls in Level 2).
+    const bounds = window.TVLevels
+      ? window.TVLevels.getSafeBounds(state.distance + 8, state.level)
+      : { left: -1, right: 1, active: false };
+    const margin = 0.14;
+    const minX = Math.max(-0.88, bounds.left + margin);
+    const maxX = Math.min(0.88, bounds.right - margin);
+    if (state.car.x < minX) {
+      state.car.x = minX;
+      state.car.vx = Math.max(0, state.car.vx * -0.25);
+      state.shake = Math.max(state.shake, 0.12);
+    } else if (state.car.x > maxX) {
+      state.car.x = maxX;
+      state.car.vx = Math.min(0, state.car.vx * -0.25);
+      state.shake = Math.max(state.shake, 0.12);
+    }
+
+    // Advance distance in meters.
+    state.distance += state.speed * dt;
     state.roadOffset = (state.roadOffset + state.speed * dt) % 10000;
+
+    return { steerInput, gas, brake };
+  }
+
+  function update(dt) {
+    state.elapsed += dt;
+    const { steerInput } = updateDriving(dt);
+    updateHeadlights(dt, steerInput);
   }
 
   function render() {
